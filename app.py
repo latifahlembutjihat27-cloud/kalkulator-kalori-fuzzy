@@ -45,37 +45,57 @@ def trapmf(x, a, b, c, d):
         hasil[mask] = (d - x[mask]) / (d - c)
     return np.clip(hasil, 0, 1)
 
+# Semesta Pembicaraan
 x_berat = np.linspace(30, 120, 500)
-berat_ringan = trapmf(x_berat, 30, 30, 45, 60)
-berat_normal = trimf(x_berat, 50, 70, 90)
-berat_berat = trapmf(x_berat, 80, 100, 120, 120)
-
+x_usia = np.linspace(15, 80, 500)
 x_aktivitas = np.linspace(1.2, 2.0, 500)
-aktivitas_rendah = trapmf(x_aktivitas, 1.2, 1.2, 1.35, 1.5)
-aktivitas_sedang = trimf(x_aktivitas, 1.4, 1.6, 1.8)
-aktivitas_tinggi = trapmf(x_aktivitas, 1.7, 1.85, 2.0, 2.0)
-
 x_kalori = np.linspace(1000, 4000, 1000)
+
+# Himpunan Output Kalori
 kalori_rendah = trapmf(x_kalori, 1000, 1000, 1500, 2100)
 kalori_sedang = trimf(x_kalori, 1800, 2500, 3200)
 kalori_tinggi = trapmf(x_kalori, 2800, 3500, 4000, 4000)
 
+# 27 Aturan Fuzzy: (Berat, Aktivitas, Usia) -> Kalori
 aturan_fuzzy = [
-    ("Ringan", "Rendah", "Rendah"),
-    ("Ringan", "Sedang", "Sedang"),
-    ("Ringan", "Tinggi", "Tinggi"),
-    ("Normal", "Rendah", "Sedang"),
-    ("Normal", "Sedang", "Sedang"),
-    ("Normal", "Tinggi", "Tinggi"),
-    ("Berat", "Rendah", "Rendah"),
-    ("Berat", "Sedang", "Sedang"),
-    ("Berat", "Tinggi", "Tinggi")
+    # Berat: Ringan
+    ("Ringan", "Rendah", "Muda", "Rendah"),
+    ("Ringan", "Rendah", "Dewasa", "Rendah"),
+    ("Ringan", "Rendah", "Lansia", "Rendah"),
+    ("Ringan", "Sedang", "Muda", "Sedang"),
+    ("Ringan", "Sedang", "Dewasa", "Rendah"),
+    ("Ringan", "Sedang", "Lansia", "Rendah"),
+    ("Ringan", "Tinggi", "Muda", "Tinggi"),
+    ("Ringan", "Tinggi", "Dewasa", "Sedang"),
+    ("Ringan", "Tinggi", "Lansia", "Sedang"),
+    
+    # Berat: Normal
+    ("Normal", "Rendah", "Muda", "Sedang"),
+    ("Normal", "Rendah", "Dewasa", "Rendah"),
+    ("Normal", "Rendah", "Lansia", "Rendah"),
+    ("Normal", "Sedang", "Muda", "Sedang"),
+    ("Normal", "Sedang", "Dewasa", "Sedang"),
+    ("Normal", "Sedang", "Lansia", "Rendah"),
+    ("Normal", "Tinggi", "Muda", "Tinggi"),
+    ("Normal", "Tinggi", "Dewasa", "Tinggi"),
+    ("Normal", "Tinggi", "Lansia", "Sedang"),
+    
+    # Berat: Berat
+    ("Berat", "Rendah", "Muda", "Sedang"),
+    ("Berat", "Rendah", "Dewasa", "Rendah"),
+    ("Berat", "Rendah", "Lansia", "Rendah"),
+    ("Berat", "Sedang", "Muda", "Tinggi"),
+    ("Berat", "Sedang", "Dewasa", "Sedang"),
+    ("Berat", "Sedang", "Lansia", "Sedang"),
+    ("Berat", "Tinggi", "Muda", "Tinggi"),
+    ("Berat", "Tinggi", "Dewasa", "Tinggi"),
+    ("Berat", "Tinggi", "Lansia", "Sedang"),
 ]
 
 # ==========================================
 # 3. PROSES FUZZY MAMDANI
 # ==========================================
-def proses_mamdani(berat, aktivitas):
+def proses_mamdani(berat, aktivitas, usia, jenis_kelamin):
     mu_berat = {
         "Ringan": float(trapmf(np.array([berat]), 30, 30, 45, 60)[0]),
         "Normal": float(trimf(np.array([berat]), 50, 70, 90)[0]),
@@ -88,6 +108,12 @@ def proses_mamdani(berat, aktivitas):
         "Tinggi": float(trapmf(np.array([aktivitas]), 1.7, 1.85, 2.0, 2.0)[0])
     }
 
+    mu_usia = {
+        "Muda": float(trapmf(np.array([usia]), 15, 15, 25, 35)[0]),
+        "Dewasa": float(trimf(np.array([usia]), 30, 45, 60)[0]),
+        "Lansia": float(trapmf(np.array([usia]), 50, 65, 80, 80)[0])
+    }
+
     output_fuzzy = {
         "Rendah": kalori_rendah,
         "Sedang": kalori_sedang,
@@ -97,33 +123,42 @@ def proses_mamdani(berat, aktivitas):
     hasil_agregasi = np.zeros_like(x_kalori)
     hasil_aturan = []
 
-    for no, (b, a, k) in enumerate(aturan_fuzzy, start=1):
-        alpha = min(mu_berat[b], mu_aktivitas[a])
+    for no, (b, a, u, k) in enumerate(aturan_fuzzy, start=1):
+        alpha = min(mu_berat[b], mu_aktivitas[a], mu_usia[u])
         hasil_implikasi = np.minimum(alpha, output_fuzzy[k])
         hasil_agregasi = np.maximum(hasil_agregasi, hasil_implikasi)
 
-        hasil_aturan.append({
-            "Aturan": f"R{no}",
-            "Kondisi": f"Berat {b} & Aktivitas {a}",
-            "Output": f"Kalori {k}",
-            "Alpha": round(alpha, 3)
-        })
+        # Hanya tampilkan aturan yang aktif (alpha > 0) agar tabel lebih ringkas
+        if alpha > 0:
+            hasil_aturan.append({
+                "Aturan": f"R{no}",
+                "Kondisi": f"Berat {b}, Aktivitas {a}, Usia {u}",
+                "Output": f"Kalori {k}",
+                "Alpha": round(alpha, 3)
+            })
 
     penyebut = np.sum(hasil_agregasi)
     if penyebut == 0:
-        return None, mu_berat, mu_aktivitas, hasil_agregasi, hasil_aturan
+        return None, None, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
 
-    hasil_akhir = np.sum(x_kalori * hasil_agregasi) / penyebut
-    return hasil_akhir, mu_berat, mu_aktivitas, hasil_agregasi, hasil_aturan
+    hasil_mamdani = np.sum(x_kalori * hasil_agregasi) / penyebut
+
+    # Penyesuaian Jenis Kelamin (Perempuan rata-rata membutuhkan ~10% kalori lebih sedikit)
+    faktor_jk = 1.0 if jenis_kelamin == "Laki-laki" else 0.90
+    hasil_akhir = hasil_mamdani * faktor_jk
+
+    return hasil_akhir, hasil_mamdani, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
 
 # ==========================================
-# 4. FORM INPUT SEDERHANA
+# 4. FORM INPUT
 # ==========================================
 with st.container(border=True):
     col1, col2 = st.columns(2)
     with col1:
+        jenis_kelamin = st.selectbox("Jenis Kelamin", ["Laki-laki", "Perempuan"])
         berat = st.number_input("Berat Badan (kg)", 30.0, 120.0, 65.0, step=1.0)
     with col2:
+        usia = st.number_input("Usia (tahun)", 15, 80, 25, step=1)
         aktivitas_pilihan = st.selectbox(
             "Tingkat Aktivitas",
             ["Rendah (1.3)", "Sedang (1.6)", "Tinggi (1.9)"]
@@ -136,26 +171,26 @@ with st.container(border=True):
 # 5. HASIL UTAMA & DETAIL TERSEMBUNYI
 # ==========================================
 if hitung:
-    hasil, mu_berat, mu_aktivitas, agregasi, hasil_aturan = proses_mamdani(berat, aktivitas)
+    hasil, hasil_raw, mu_berat, mu_aktivitas, mu_usia, agregasi, hasil_aturan = proses_mamdani(
+        berat, aktivitas, usia, jenis_kelamin
+    )
 
     if hasil is None:
         st.error("Perhitungan gagal menghasilkan aturan aktif.")
     else:
-        # Tampilan Hasil Utama yang Bersih
         st.divider()
         st.metric(
-            label="Kebutuhan Kalori Harian Anda",
+            label=f"Kebutuhan Kalori Harian ({jenis_kelamin}, {usia} thn)",
             value=f"{hasil:,.0f} kkal",
-            delta=f"Exact: {hasil:.2f} kkal/hari",
+            delta=f"Centroid Mamdani: {hasil_raw:.2f} kkal (Faktor JK: {'100%' if jenis_kelamin == 'Laki-laki' else '90%'})",
             delta_color="off"
         )
 
-        # Detail Teknis & Grafik disembunyikan dalam Expander
         with st.expander("🔍 Lihat Detail Perhitungan & Grafik Fuzzy"):
-            tab1, tab2, tab3 = st.tabs(["Fuzzifikasi", "Aturan IF-THEN", "Grafik"])
+            tab1, tab2, tab3 = st.tabs(["Fuzzifikasi", "Aturan Aktif", "Grafik"])
 
             with tab1:
-                c1, c2 = st.columns(2)
+                c1, c2, c3 = st.columns(3)
                 with c1:
                     st.markdown("**Berat Badan**")
                     for k, v in mu_berat.items():
@@ -164,18 +199,24 @@ if hitung:
                     st.markdown("**Aktivitas**")
                     for k, v in mu_aktivitas.items():
                         st.write(f"- {k}: `{v:.3f}`")
+                with c3:
+                    st.markdown("**Usia**")
+                    for k, v in mu_usia.items():
+                        st.write(f"- {k}: `{v:.3f}`")
 
             with tab2:
+                st.caption("Menampilkan aturan dengan nilai derajat keanggotaan ($\alpha > 0$):")
                 st.dataframe(hasil_aturan, use_container_width=True, hide_index=True)
 
             with tab3:
-                # Grafik Hasil Akhir (Defuzzifikasi)
                 fig, ax = plt.subplots(figsize=(7, 3.5))
                 ax.plot(x_kalori, kalori_rendah, "--", label="Rendah", alpha=0.7)
                 ax.plot(x_kalori, kalori_sedang, "--", label="Sedang", alpha=0.7)
                 ax.plot(x_kalori, kalori_tinggi, "--", label="Tinggi", alpha=0.7)
                 ax.fill_between(x_kalori, agregasi, alpha=0.3, color="orange", label="Agregasi")
-                ax.axvline(hasil, color="red", linestyle=":", label=f"Hasil: {hasil:.0f} kkal")
+                ax.axvline(hasil_raw, color="gray", linestyle="--", label=f"Centroid: {hasil_raw:.0f} kkal")
+                if jenis_kelamin == "Perempuan":
+                    ax.axvline(hasil, color="red", linestyle=":", label=f"Akhir (Pr): {hasil:.0f} kkal")
                 ax.set_xlabel("Kalori (kkal)")
                 ax.set_ylabel("Derajat Keanggotaan")
                 ax.set_ylim(0, 1.1)
