@@ -47,6 +47,7 @@ def trapmf(x, a, b, c, d):
 
 # Semesta Pembicaraan
 x_berat = np.linspace(30, 120, 500)
+x_tinggi = np.linspace(120, 220, 500)
 x_usia = np.linspace(15, 80, 500)
 x_aktivitas = np.linspace(1.2, 2.0, 500)
 x_kalori = np.linspace(1000, 4000, 1000)
@@ -92,10 +93,23 @@ aturan_fuzzy = [
     ("Berat", "Tinggi", "Lansia", "Sedang"),
 ]
 
+def hitung_imt(berat, tinggi_cm):
+    tinggi_m = tinggi_cm / 100.0
+    return berat / (tinggi_m ** 2)
+
+def kategori_imt(imt):
+    if imt < 18.5:
+        return "Kurus"
+    elif imt < 25.0:
+        return "Normal"
+    elif imt < 30.0:
+        return "Gemuk"
+    return "Obesitas"
+
 # ==========================================
 # 3. PROSES FUZZY MAMDANI
 # ==========================================
-def proses_mamdani(berat, aktivitas, usia, jenis_kelamin):
+def proses_mamdani(berat, tinggi_cm, aktivitas, usia, jenis_kelamin):
     mu_berat = {
         "Ringan": float(trapmf(np.array([berat]), 30, 30, 45, 60)[0]),
         "Normal": float(trimf(np.array([berat]), 50, 70, 90)[0]),
@@ -128,7 +142,6 @@ def proses_mamdani(berat, aktivitas, usia, jenis_kelamin):
         hasil_implikasi = np.minimum(alpha, output_fuzzy[k])
         hasil_agregasi = np.maximum(hasil_agregasi, hasil_implikasi)
 
-        # Hanya tampilkan aturan yang aktif (alpha > 0) agar tabel lebih ringkas
         if alpha > 0:
             hasil_aturan.append({
                 "Aturan": f"R{no}",
@@ -139,15 +152,18 @@ def proses_mamdani(berat, aktivitas, usia, jenis_kelamin):
 
     penyebut = np.sum(hasil_agregasi)
     if penyebut == 0:
-        return None, None, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
+        return None, None, None, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
 
     hasil_mamdani = np.sum(x_kalori * hasil_agregasi) / penyebut
 
-    # Penyesuaian Jenis Kelamin (Perempuan rata-rata membutuhkan ~10% kalori lebih sedikit)
+    # Penyesuaian Jenis Kelamin & Penyesuaian Halus Berbasis IMT (dari Tinggi Badan)
     faktor_jk = 1.0 if jenis_kelamin == "Laki-laki" else 0.90
-    hasil_akhir = hasil_mamdani * faktor_jk
+    imt = hitung_imt(berat, tinggi_cm)
+    faktor_imt = float(np.clip(1.0 + (imt - 22.0) * 0.01, 0.90, 1.10))
+    hasil_akhir = hasil_mamdani * faktor_jk * faktor_imt
 
-    return hasil_akhir, hasil_mamdani, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
+    info_tambahan = {"imt": imt, "kategori_imt": kategori_imt(imt), "faktor_imt": faktor_imt}
+    return hasil_akhir, hasil_mamdani, info_tambahan, mu_berat, mu_aktivitas, mu_usia, hasil_agregasi, hasil_aturan
 
 # ==========================================
 # 4. FORM INPUT
@@ -157,6 +173,7 @@ with st.container(border=True):
     with col1:
         jenis_kelamin = st.selectbox("Jenis Kelamin", ["Laki-laki", "Perempuan"])
         berat = st.number_input("Berat Badan (kg)", 30.0, 120.0, 65.0, step=1.0)
+        tinggi_cm = st.number_input("Tinggi Badan (cm)", 120.0, 220.0, 170.0, step=1.0)
     with col2:
         usia = st.number_input("Usia (tahun)", 15, 80, 25, step=1)
         aktivitas_pilihan = st.selectbox(
@@ -171,8 +188,8 @@ with st.container(border=True):
 # 5. HASIL UTAMA & DETAIL TERSEMBUNYI
 # ==========================================
 if hitung:
-    hasil, hasil_raw, mu_berat, mu_aktivitas, mu_usia, agregasi, hasil_aturan = proses_mamdani(
-        berat, aktivitas, usia, jenis_kelamin
+    hasil, hasil_raw, info_tb, mu_berat, mu_aktivitas, mu_usia, agregasi, hasil_aturan = proses_mamdani(
+        berat, tinggi_cm, aktivitas, usia, jenis_kelamin
     )
 
     if hasil is None:
@@ -180,9 +197,12 @@ if hitung:
     else:
         st.divider()
         st.metric(
-            label=f"Kebutuhan Kalori Harian ({jenis_kelamin}, {usia} thn)",
+            label=f"Kebutuhan Kalori Harian ({jenis_kelamin}, {usia} thn, {tinggi_cm:.0f} cm)",
             value=f"{hasil:,.0f} kkal",
-            delta=f"Centroid Mamdani: {hasil_raw:.2f} kkal (Faktor JK: {'100%' if jenis_kelamin == 'Laki-laki' else '90%'})",
+            delta=(
+                f"Centroid: {hasil_raw:.2f} kkal | JK: {'100%' if jenis_kelamin == 'Laki-laki' else '90%'} | "
+                f"IMT: {info_tb['imt']:.1f} ({info_tb['kategori_imt']}, x{info_tb['faktor_imt']:.2f})"
+            ),
             delta_color="off"
         )
 
@@ -204,8 +224,13 @@ if hitung:
                     for k, v in mu_usia.items():
                         st.write(f"- {k}: `{v:.3f}`")
 
+                st.caption(
+                    f"Tinggi Badan: {tinggi_cm:.0f} cm → IMT: {info_tb['imt']:.2f} "
+                    f"({info_tb['kategori_imt']}), faktor penyesuaian: {info_tb['faktor_imt']:.2f}"
+                )
+
             with tab2:
-                st.caption("Menampilkan aturan dengan nilai derajat keanggotaan ($\alpha > 0$):")
+                st.caption("Menampilkan aturan dengan nilai derajat keanggotaan ($\\alpha > 0$):")
                 st.dataframe(hasil_aturan, use_container_width=True, hide_index=True)
 
             with tab3:
@@ -215,8 +240,7 @@ if hitung:
                 ax.plot(x_kalori, kalori_tinggi, "--", label="Tinggi", alpha=0.7)
                 ax.fill_between(x_kalori, agregasi, alpha=0.3, color="orange", label="Agregasi")
                 ax.axvline(hasil_raw, color="gray", linestyle="--", label=f"Centroid: {hasil_raw:.0f} kkal")
-                if jenis_kelamin == "Perempuan":
-                    ax.axvline(hasil, color="red", linestyle=":", label=f"Akhir (Pr): {hasil:.0f} kkal")
+                ax.axvline(hasil, color="red", linestyle=":", label=f"Akhir: {hasil:.0f} kkal")
                 ax.set_xlabel("Kalori (kkal)")
                 ax.set_ylabel("Derajat Keanggotaan")
                 ax.set_ylim(0, 1.1)
